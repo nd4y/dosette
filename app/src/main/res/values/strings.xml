@@ -173,7 +173,11 @@
 
     <string name="legend_full">all taken</string>
     <string name="legend_partial">partial</string>
-    <string name="legend_missed">missed</string>
+    <string name="legend_missed">none taken</string>
+    <string name="legend_skipped">all marked as skipped</string>
+    <string name="day_all_unmarked">all doses left unmarked</string>
+    <string name="day_none_taken">some doses marked as skipped, the rest left unmarked</string>
+    <string name="day_no_data">no doses recorded</string>
     <string name="legend_today">today</string>
     <string name="calendar_month_adherence">Adherence in %1$s</string>
     <string name="calendar_prev_month">Previous month</string>
@@ -322,16 +326,16 @@
     <string name="backup_error">Failed: %1$s</string>
 
     <string name="stats_title">Statistics</string>
-    <string name="stats_window">Last 30 days</string>
-    <string name="stats_taken">Taken: %1$d</string>
-    <string name="stats_missed">Missed: %1$d</string>
-    <string name="stats_skipped">Skipped: %1$d</string>
+    <string name="stats_window">Scheduled doses in the last 30 days</string>
+    <string name="stats_taken">Taken: %1$d of %2$d</string>
+    <string name="stats_missed">Left unmarked: %1$d</string>
+    <string name="stats_skipped">Marked as skipped: %1$d</string>
     <plurals name="stats_streak_days">
-        <item quantity="one">%d day without misses</item>
-        <item quantity="other">%d days without misses</item>
+        <item quantity="one">All doses taken: %d-day streak</item>
+        <item quantity="other">All doses taken: %d-day streak</item>
     </plurals>
     <string name="stats_by_med">By medication</string>
-    <string name="stats_empty">No data yet — statistics appear once doses get marked.</string>
+    <string name="stats_empty">No scheduled doses have been recorded in the last 30 days.</string>
 
     <string name="profiles_title">Profiles</string>
     <string name="profiles_add">Add profile</string>

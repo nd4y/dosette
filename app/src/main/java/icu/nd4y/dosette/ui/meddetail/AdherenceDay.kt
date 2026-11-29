@@ -36,7 +36,7 @@ fun adherenceDays(
         }.toList()
 }
 
-/** Taken-vs-missed percentage for one medication; null with no data. */
+/** Share of recorded scheduled doses taken for one medication, or null with no data. */
 fun adherencePercent(
     logs: List<DoseLog>,
     medicationId: String,
@@ -44,6 +44,7 @@ fun adherencePercent(
     val own = scheduledOf(logs, medicationId)
     return AdherenceCalculator.percent(
         taken = own.count { it.status == DoseStatus.TAKEN },
+        skipped = own.count { it.status == DoseStatus.SKIPPED },
         missed = own.count { it.status == DoseStatus.MISSED },
     )
 }

@@ -184,6 +184,10 @@
     <string name="legend_full">всё принято</string>
     <string name="legend_partial">частично</string>
     <string name="legend_missed">не принято</string>
+    <string name="legend_skipped">всё пропущено вручную</string>
+    <string name="day_all_unmarked">все дозы без отметки</string>
+    <string name="day_none_taken">часть доз пропущена вручную, остальные без отметки</string>
+    <string name="day_no_data">нет записей о приёмах</string>
     <string name="legend_today">сегодня</string>
     <string name="calendar_month_adherence">Соблюдение за %1$s</string>
     <string name="calendar_prev_month">Предыдущий месяц</string>
@@ -334,18 +338,18 @@
     <string name="backup_error">Не получилось: %1$s</string>
 
     <string name="stats_title">Статистика</string>
-    <string name="stats_window">Последние 30 дней</string>
-    <string name="stats_taken">Принято: %1$d</string>
-    <string name="stats_missed">Не принято: %1$d</string>
-    <string name="stats_skipped">Пропущено: %1$d</string>
+    <string name="stats_window">Плановые дозы за 30 дней</string>
+    <string name="stats_taken">Принято: %1$d из %2$d</string>
+    <string name="stats_missed">Без отметки: %1$d</string>
+    <string name="stats_skipped">Пропущено вручную: %1$d</string>
     <plurals name="stats_streak_days">
-        <item quantity="one">%d день без пропусков</item>
-        <item quantity="few">%d дня без пропусков</item>
-        <item quantity="many">%d дней без пропусков</item>
-        <item quantity="other">%d дня без пропусков</item>
+        <item quantity="one">Серия без пропусков: %d день</item>
+        <item quantity="few">Серия без пропусков: %d дня</item>
+        <item quantity="many">Серия без пропусков: %d дней</item>
+        <item quantity="other">Серия без пропусков: %d дня</item>
     </plurals>
     <string name="stats_by_med">По лекарствам</string>
-    <string name="stats_empty">Пока нет данных — статистика появится после отметок приёмов.</string>
+    <string name="stats_empty">За последние 30 дней пока нет записей о плановых приёмах.</string>
 
     <string name="profiles_title">Профили</string>
     <string name="profiles_add">Добавить профиль</string>

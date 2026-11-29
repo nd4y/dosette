@@ -44,6 +44,24 @@ class StreakCalculatorTest {
     }
 
     @Test
+    fun `a deliberate skip breaks a run even when every dose was marked`() {
+        val days =
+            mapOf(
+                day(0) to DayStatus.COMPLETE,
+                day(1) to DayStatus.NONE,
+                day(2) to DayStatus.ALL_SKIPPED,
+                day(3) to DayStatus.COMPLETE,
+            )
+        assertThat(StreakCalculator.currentStreak(days, today)).isEqualTo(1)
+    }
+
+    @Test
+    fun `a day of both skips and misses breaks the run immediately`() {
+        val days = mapOf(day(0) to DayStatus.NONE_TAKEN, day(1) to DayStatus.COMPLETE)
+        assertThat(StreakCalculator.currentStreak(days, today)).isEqualTo(0)
+    }
+
+    @Test
     fun `none days are skipped without breaking`() {
         val days =
             mapOf(

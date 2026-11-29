@@ -2,6 +2,7 @@ package icu.nd4y.dosette.ui.meddetail
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -50,6 +53,7 @@ import icu.nd4y.dosette.R
 import icu.nd4y.dosette.data.repository.MedicationDetails
 import icu.nd4y.dosette.domain.model.MedicationVariant
 import icu.nd4y.dosette.domain.stats.AdherenceCalculator.DayStatus
+import icu.nd4y.dosette.ui.calendar.adherenceDayDescription
 import icu.nd4y.dosette.ui.common.TimeFormat
 import icu.nd4y.dosette.ui.common.formatAmount
 import icu.nd4y.dosette.ui.common.strengthLabel
@@ -353,12 +357,22 @@ private fun AdherenceBlock(state: MedDetailUiState) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             state.days.forEach { day ->
+                val description = adherenceDayDescription(day.date, day.status)
+                val color = dayColor(day.status)
+                val shape = RoundedCornerShape(3.dp)
+                val marker =
+                    if (day.status == DayStatus.ALL_SKIPPED) {
+                        Modifier.border(2.dp, color, shape)
+                    } else {
+                        Modifier.background(color, shape)
+                    }
                 Box(
                     modifier =
                         Modifier
                             .weight(1f)
                             .height(26.dp)
-                            .background(dayColor(day.status), RoundedCornerShape(3.dp)),
+                            .then(marker)
+                            .semantics { contentDescription = description },
                 )
             }
         }
@@ -377,7 +391,8 @@ private fun dayColor(status: DayStatus): Color =
     when (status) {
         DayStatus.COMPLETE -> MaterialTheme.colorScheme.primary
         DayStatus.PARTIAL -> PartialColor
-        DayStatus.ALL_MISSED -> MaterialTheme.colorScheme.error
+        DayStatus.ALL_SKIPPED -> MaterialTheme.colorScheme.tertiary
+        DayStatus.ALL_MISSED, DayStatus.NONE_TAKEN -> MaterialTheme.colorScheme.error
         DayStatus.NONE -> MaterialTheme.colorScheme.surfaceContainerHighest
     }
 

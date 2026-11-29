@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -247,21 +250,27 @@ private fun DayCell(
     onClick: () -> Unit,
 ) {
     val isSelected = selected
-    val description = dayCellDescription(day)
+    val description = adherenceDayDescription(day.date, day.status, day.isToday)
     // The selection fill (the day filling the screen below) replaces the
     // status ring; today's own fill outranks both.
     val fill = dayCellFill(day, selected)
     val ring = if (fill == Color.Transparent) dayStatusColor(day.status) else Color.Transparent
+    val shape =
+        if (day.status == DayStatus.ALL_SKIPPED && fill == Color.Transparent) {
+            RoundedCornerShape(8.dp)
+        } else {
+            CircleShape
+        }
     val base =
         Modifier
             .size(40.dp)
-            .clip(CircleShape)
+            .clip(shape)
             .clickable(onClick = onClick)
             .semantics {
                 this.selected = isSelected
                 contentDescription = description
             }.background(fill, CircleShape)
-    val decorated = if (ring != Color.Transparent) base.border(3.dp, ring, CircleShape) else base
+    val decorated = if (ring != Color.Transparent) base.border(3.dp, ring, shape) else base
     Box(modifier = decorated, contentAlignment = Alignment.Center) {
         Text(
             text = day.date.dayOfMonth.toString(),
@@ -288,7 +297,8 @@ private fun dayStatusColor(status: DayStatus?): Color =
     when (status) {
         DayStatus.COMPLETE -> MaterialTheme.colorScheme.primary
         DayStatus.PARTIAL -> PartialColor
-        DayStatus.ALL_MISSED -> MaterialTheme.colorScheme.error
+        DayStatus.ALL_SKIPPED -> MaterialTheme.colorScheme.tertiary
+        DayStatus.ALL_MISSED, DayStatus.NONE_TAKEN -> MaterialTheme.colorScheme.error
         DayStatus.NONE, null -> Color.Transparent
     }
 
@@ -305,15 +315,22 @@ private fun dayCellTextColor(
     }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun Legend() {
-    Row(
+    FlowRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.padding(horizontal = 4.dp),
     ) {
         LegendItem(color = MaterialTheme.colorScheme.primary, ring = true, label = stringResource(R.string.legend_full))
         LegendItem(color = PartialColor, ring = true, label = stringResource(R.string.legend_partial))
         LegendItem(color = MaterialTheme.colorScheme.error, ring = true, label = stringResource(R.string.legend_missed))
+        LegendItem(
+            color = MaterialTheme.colorScheme.tertiary,
+            ring = true,
+            label = stringResource(R.string.legend_skipped),
+            shape = RoundedCornerShape(2.dp),
+        )
         LegendItem(
             color = MaterialTheme.colorScheme.primary,
             ring = false,
@@ -327,12 +344,13 @@ private fun LegendItem(
     color: Color,
     ring: Boolean,
     label: String,
+    shape: Shape = CircleShape,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(
             modifier =
                 Modifier.size(12.dp).let {
-                    if (ring) it.border(3.dp, color, CircleShape) else it.background(color, CircleShape)
+                    if (ring) it.border(3.dp, color, shape) else it.background(color, shape)
                 },
         )
         Text(
@@ -435,17 +453,25 @@ private val ChevronLeft: ImageVector by lazy {
     }
 }
 
-/** What TalkBack reads for a day cell: the date, its status and whether it is today. */
+/** What TalkBack reads for a day in the calendar or medication history. */
 @Composable
-private fun dayCellDescription(day: CalendarDay): String {
-    val date = day.date.format(DateTimeFormatter.ofPattern("d MMMM", currentLocale()))
-    val status =
-        when (day.status) {
+internal fun adherenceDayDescription(
+    date: LocalDate,
+    status: DayStatus?,
+    isToday: Boolean = false,
+): String {
+    val locale = currentLocale()
+    val formatter = remember(locale) { DateTimeFormatter.ofPattern("d MMMM", locale) }
+    val statusText =
+        when (status) {
             DayStatus.COMPLETE -> stringResource(R.string.legend_full)
             DayStatus.PARTIAL -> stringResource(R.string.legend_partial)
-            DayStatus.ALL_MISSED -> stringResource(R.string.legend_missed)
-            DayStatus.NONE, null -> null
+            DayStatus.ALL_SKIPPED -> stringResource(R.string.legend_skipped)
+            DayStatus.ALL_MISSED -> stringResource(R.string.day_all_unmarked)
+            DayStatus.NONE_TAKEN -> stringResource(R.string.day_none_taken)
+            DayStatus.NONE -> stringResource(R.string.day_no_data)
+            null -> null
         }
-    val today = if (day.isToday) stringResource(R.string.legend_today) else null
-    return listOfNotNull(date, status, today).joinToString(", ")
+    val today = if (isToday) stringResource(R.string.legend_today) else null
+    return listOfNotNull(date.format(formatter), statusText, today).joinToString(", ")
 }

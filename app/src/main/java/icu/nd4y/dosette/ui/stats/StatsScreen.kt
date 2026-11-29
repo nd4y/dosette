@@ -152,7 +152,7 @@ private fun AdherenceHero(state: StatsUiState) {
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
-                CountLine(stringResource(R.string.stats_taken, state.taken))
+                CountLine(stringResource(R.string.stats_taken, state.taken, state.total))
                 CountLine(stringResource(R.string.stats_missed, state.missed))
                 if (state.skipped > 0) {
                     CountLine(stringResource(R.string.stats_skipped, state.skipped))
