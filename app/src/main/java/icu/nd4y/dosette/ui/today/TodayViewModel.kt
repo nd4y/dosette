@@ -320,6 +320,7 @@ class TodayViewModel
                 logs.filter { it.kind == DoseKind.SCHEDULED && YearMonth.from(it.date) == month }
             return AdherenceCalculator.percent(
                 taken = monthLogs.count { it.status == DoseStatus.TAKEN },
+                skipped = monthLogs.count { it.status == DoseStatus.SKIPPED },
                 missed = monthLogs.count { it.status == DoseStatus.MISSED },
             )
         }

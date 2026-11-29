@@ -2,6 +2,7 @@
     <string name="cabinets_main">Main</string>
     <string name="cabinets_source">Stock: %1$s ▾</string>
     <string name="cabinets_manage">Manage</string>
+    <string name="cabinets_manage_full">Manage cabinets</string>
     <string name="cabinets_title">Medicine cabinets</string>
     <string name="cabinets_explanation">Regimens and intake history are shared. Taking a dose uses the selected cabinet. New cabinets start empty. Archive is allowed only for an empty cabinet; history is kept.</string>
     <string name="cabinets_rename">Rename</string>

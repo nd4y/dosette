@@ -2,6 +2,7 @@
     <string name="cabinets_main">Основная</string>
     <string name="cabinets_source">Списывать из: %1$s ▾</string>
     <string name="cabinets_manage">Управление</string>
+    <string name="cabinets_manage_full">Управление аптечками</string>
     <string name="cabinets_title">Аптечки</string>
     <string name="cabinets_explanation">Назначения и история приёма общие. Приём списывает лекарство из выбранной аптечки. Новая аптечка пустая. Архивировать можно только пустую аптечку; история сохраняется.</string>
     <string name="cabinets_rename">Переименовать</string>

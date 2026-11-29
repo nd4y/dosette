@@ -2,36 +2,45 @@ package icu.nd4y.dosette.domain.stats
 
 import kotlin.math.roundToInt
 
-/**
- * Adherence semantics:
- * - Skipped doses are excluded from the percentage: skipping is a deliberate,
- *   recorded decision, not non-adherence.
- * - "Today" must be finalized (past its grace window) before it enters the
- *   counts; callers feed finalized ranges only.
- */
+/** Counts finalized scheduled doses. Pending doses have no recorded outcome yet. */
 object AdherenceCalculator {
     enum class DayStatus {
-        /** Nothing was scheduled. */
+        /** No scheduled dose has a recorded outcome. */
         NONE,
 
-        /** Every scheduled dose was acted on (taken or deliberately skipped). */
+        /** Every recorded dose was taken. */
         COMPLETE,
 
-        /** Some doses acted on, some missed. */
+        /** Some recorded doses were taken. */
         PARTIAL,
 
-        /** Every scheduled dose was missed. */
+        /** Every recorded dose was deliberately skipped. */
+        ALL_SKIPPED,
+
+        /** Every recorded dose was missed. */
         ALL_MISSED,
+
+        /** The day contains both skipped and missed doses, with no intakes. */
+        NONE_TAKEN,
     }
 
-    /** Percent of taken among taken+missed, rounded; null when there is no data to judge. */
+    fun total(
+        taken: Int,
+        skipped: Int,
+        missed: Int,
+    ): Long {
+        require(taken >= 0 && skipped >= 0 && missed >= 0) { "negative counts" }
+        return taken.toLong() + skipped + missed
+    }
+
+    /** Rounded share of recorded doses that were taken, or null for an empty history. */
     fun percent(
         taken: Int,
+        skipped: Int,
         missed: Int,
     ): Int? {
-        require(taken >= 0 && missed >= 0) { "negative counts" }
-        val denominator = taken + missed
-        if (denominator == 0) return null
+        val denominator = total(taken, skipped, missed)
+        if (denominator == 0L) return null
         return (taken * 100.0 / denominator).roundToInt()
     }
 
@@ -41,12 +50,13 @@ object AdherenceCalculator {
         missed: Int,
     ): DayStatus {
         require(taken >= 0 && skipped >= 0 && missed >= 0) { "negative counts" }
-        val acted = taken + skipped
         return when {
-            acted == 0 && missed == 0 -> DayStatus.NONE
-            missed == 0 -> DayStatus.COMPLETE
-            acted == 0 -> DayStatus.ALL_MISSED
-            else -> DayStatus.PARTIAL
+            taken > 0 && (skipped > 0 || missed > 0) -> DayStatus.PARTIAL
+            taken > 0 -> DayStatus.COMPLETE
+            skipped > 0 && missed > 0 -> DayStatus.NONE_TAKEN
+            skipped > 0 -> DayStatus.ALL_SKIPPED
+            missed > 0 -> DayStatus.ALL_MISSED
+            else -> DayStatus.NONE
         }
     }
 }

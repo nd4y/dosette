@@ -303,6 +303,8 @@ class ScreenshotTests {
                 val status =
                     when {
                         !inMonth || date >= today -> null
+                        date.dayOfMonth == 9 -> AdherenceCalculator.DayStatus.NONE_TAKEN
+                        date.dayOfMonth == 10 -> AdherenceCalculator.DayStatus.ALL_SKIPPED
                         date.dayOfMonth == 11 -> AdherenceCalculator.DayStatus.ALL_MISSED
                         date.dayOfMonth in partialDays -> AdherenceCalculator.DayStatus.PARTIAL
                         else -> AdherenceCalculator.DayStatus.COMPLETE
@@ -627,17 +629,16 @@ class ScreenshotTests {
         val state =
             StatsUiState(
                 loading = false,
-                percent = 92,
-                taken = 138,
-                missed = 12,
-                skipped = 4,
+                taken = 143,
+                missed = 0,
+                skipped = 7,
                 streakDays = 6,
                 meds =
                     listOf(
-                        MedStat("m1", "Метформин", 0, taken = 56, missed = 2),
-                        MedStat("m2", "Лизиноприл", 1, taken = 27, missed = 3),
-                        MedStat("m3", "Аторвастатин", 2, taken = 24, missed = 5),
-                        MedStat("m4", "Витамин D", 3, taken = 31, missed = 2),
+                        MedStat("m1", "Метформин", 0, taken = 56, missed = 0, skipped = 0),
+                        MedStat("m2", "Лизиноприл", 1, taken = 31, missed = 0, skipped = 2),
+                        MedStat("m3", "Аторвастатин", 2, taken = 28, missed = 0, skipped = 2),
+                        MedStat("m4", "Витамин D", 3, taken = 28, missed = 0, skipped = 3),
                     ),
             )
         composeRule.setContent {
@@ -723,6 +724,8 @@ private val medDetailState =
                     date = LocalDate.parse("2026-08-01").plusDays(index.toLong()),
                     status =
                         when {
+                            index == 4 -> AdherenceCalculator.DayStatus.NONE_TAKEN
+                            index == 6 -> AdherenceCalculator.DayStatus.ALL_SKIPPED
                             index % 11 == 5 -> AdherenceCalculator.DayStatus.ALL_MISSED
                             index % 7 == 3 -> AdherenceCalculator.DayStatus.PARTIAL
                             index % 5 == 2 -> AdherenceCalculator.DayStatus.NONE

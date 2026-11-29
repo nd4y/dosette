@@ -30,22 +30,24 @@ data class MedStat(
     val name: String,
     val colorSeed: Int,
     val taken: Int,
+    val skipped: Int,
     val missed: Int,
 ) {
-    val percent: Int? get() = AdherenceCalculator.percent(taken, missed)
+    val percent: Int? get() = AdherenceCalculator.percent(taken, skipped, missed)
 }
 
 data class StatsUiState(
     val loading: Boolean = true,
-    /** Adherence over the last [StatsViewModel.WINDOW_DAYS] days; null = nothing finalized yet. */
-    val percent: Int? = null,
     val taken: Int = 0,
     val missed: Int = 0,
     val skipped: Int = 0,
-    /** Consecutive fully-adhered days ending today. */
+    /** Fully taken days since the last skipped or missed dose, ignoring days without a record. */
     val streakDays: Int = 0,
     val meds: List<MedStat> = emptyList(),
-)
+) {
+    val total: Long get() = AdherenceCalculator.total(taken, skipped, missed)
+    val percent: Int? get() = AdherenceCalculator.percent(taken, skipped, missed)
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -115,17 +117,13 @@ class StatsViewModel
                             name = name,
                             colorSeed = seeds[medicationId] ?: 0,
                             taken = medLogs.count { it.status == DoseStatus.TAKEN },
+                            skipped = medLogs.count { it.status == DoseStatus.SKIPPED },
                             missed = medLogs.count { it.status == DoseStatus.MISSED },
                         )
                     }.sortedWith(compareByDescending<MedStat> { it.percent ?: -1 }.thenBy { it.name })
 
             return StatsUiState(
                 loading = false,
-                percent =
-                    AdherenceCalculator.percent(
-                        taken = window.count { it.status == DoseStatus.TAKEN },
-                        missed = window.count { it.status == DoseStatus.MISSED },
-                    ),
                 taken = window.count { it.status == DoseStatus.TAKEN },
                 missed = window.count { it.status == DoseStatus.MISSED },
                 skipped = window.count { it.status == DoseStatus.SKIPPED },

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import icu.nd4y.dosette.R
+import icu.nd4y.dosette.data.repository.CabinetState
 import icu.nd4y.dosette.domain.model.Cabinet
 
 /** The selection applies to this profile's balances; every cabinet shares the same regimen. */
@@ -38,36 +39,63 @@ fun CabinetPicker(
     LaunchedEffect(profileId) { viewModel.bind(profileId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
-    var expanded by remember { mutableStateOf(false) }
+    CabinetPickerContent(
+        state = state,
+        error = error,
+        onSelect = viewModel::select,
+        onSaveName = viewModel::saveName,
+        onArchive = viewModel::archive,
+        onRestore = viewModel::restore,
+        onDismissError = viewModel::dismissError,
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun CabinetPickerContent(
+    state: CabinetState,
+    error: Boolean,
+    onSelect: (String) -> Unit,
+    onSaveName: (String?, String) -> Unit,
+    onArchive: (String) -> Unit,
+    onRestore: (String) -> Unit,
+    onDismissError: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selected = state.selected ?: return
+    val active = state.active
+    val canSwitch = active.size > 1
     var manage by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<Cabinet?>(null) }
     var adding by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
-    if (state.selected == null) return
-    Column(modifier) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        if (canSwitch) {
+            var expanded by remember(selected.profileId) { mutableStateOf(false) }
             Column(Modifier.weight(1f)) {
                 TextButton(onClick = { expanded = true }) {
                     Text(
                         stringResource(
                             R.string.cabinets_source,
-                            state.selected?.name ?: stringResource(R.string.cabinets_main),
+                            selected.name ?: stringResource(R.string.cabinets_main),
                         ),
                     )
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    state.active.forEach { cabinet ->
+                    active.forEach { cabinet ->
                         DropdownMenuItem(
                             text = { Text(cabinet.name ?: stringResource(R.string.cabinets_main)) },
                             onClick = {
                                 expanded = false
-                                viewModel.select(cabinet.id)
+                                onSelect(cabinet.id)
                             },
                         )
                     }
                 }
             }
-            TextButton(onClick = { manage = true }) { Text(stringResource(R.string.cabinets_manage)) }
+        }
+        TextButton(onClick = { manage = true }) {
+            Text(stringResource(if (canSwitch) R.string.cabinets_manage else R.string.cabinets_manage_full))
         }
     }
     if (manage) {
@@ -93,11 +121,11 @@ fun CabinetPicker(
                                 }) { Text(stringResource(R.string.cabinets_rename)) }
                                 if (cabinet.archivedAt == null) {
                                     TextButton(
-                                        onClick = { viewModel.archive(cabinet.id) },
+                                        onClick = { onArchive(cabinet.id) },
                                     ) { Text(stringResource(R.string.cabinets_archive)) }
                                 } else {
                                     TextButton(
-                                        onClick = { viewModel.restore(cabinet.id) },
+                                        onClick = { onRestore(cabinet.id) },
                                     ) { Text(stringResource(R.string.cabinets_restore)) }
                                 }
                             }
@@ -121,18 +149,18 @@ fun CabinetPicker(
             adding = false
             edit = null
         }, onSave = {
-            viewModel.saveName(edit?.id, name)
+            onSaveName(edit?.id, name)
             adding = false
             edit = null
         })
     }
     if (error) {
         AlertDialog(
-            onDismissRequest = viewModel::dismissError,
+            onDismissRequest = onDismissError,
             text = { Text(stringResource(R.string.cabinets_error)) },
             confirmButton = {
                 TextButton(
-                    onClick = viewModel::dismissError,
+                    onClick = onDismissError,
                 ) { Text(stringResource(R.string.cabinets_done)) }
             },
         )

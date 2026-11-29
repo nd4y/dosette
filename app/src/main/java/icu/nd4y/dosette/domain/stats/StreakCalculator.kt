@@ -5,9 +5,9 @@ import java.time.LocalDate
 /**
  * Streak semantics:
  * - COMPLETE extends the streak.
- * - NONE (or a day with no data at all) is neutral: nothing was scheduled,
+ * - NONE (or a day with no data at all) is neutral: nothing was recorded,
  *   so it neither extends nor breaks the run.
- * - PARTIAL and ALL_MISSED break it.
+ * - Any skipped or missed dose breaks it.
  * - Counting walks backwards from [today] and stops at the earliest recorded
  *   day, so an empty history yields zero instead of an unbounded walk.
  */
@@ -20,13 +20,11 @@ object StreakCalculator {
         var streak = 0
         var date = today
         while (date >= earliest) {
-            val status = days[date] ?: AdherenceCalculator.DayStatus.NONE
-            if (status == AdherenceCalculator.DayStatus.PARTIAL ||
-                status == AdherenceCalculator.DayStatus.ALL_MISSED
-            ) {
-                break
+            when (days[date]) {
+                AdherenceCalculator.DayStatus.COMPLETE -> streak++
+                AdherenceCalculator.DayStatus.NONE, null -> Unit
+                else -> break
             }
-            if (status == AdherenceCalculator.DayStatus.COMPLETE) streak++
             date = date.minusDays(1)
         }
         return streak

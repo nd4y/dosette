@@ -64,7 +64,7 @@ class AdherenceDaysTest {
                 DayStatus.COMPLETE,
                 DayStatus.PARTIAL,
                 DayStatus.ALL_MISSED,
-                DayStatus.COMPLETE,
+                DayStatus.ALL_SKIPPED,
                 DayStatus.NONE,
             ).inOrder()
     }
@@ -84,7 +84,7 @@ class AdherenceDaysTest {
     }
 
     @Test
-    fun `percent counts taken against missed and ignores skipped`() {
+    fun `percent counts taken among all scheduled outcomes`() {
         val logs =
             listOf(
                 log("2026-08-01", DoseStatus.TAKEN),
@@ -94,6 +94,6 @@ class AdherenceDaysTest {
                 log("2026-08-05", DoseStatus.SKIPPED),
             )
 
-        assertThat(adherencePercent(logs, "m1")).isEqualTo(75)
+        assertThat(adherencePercent(logs, "m1")).isEqualTo(60)
     }
 }
