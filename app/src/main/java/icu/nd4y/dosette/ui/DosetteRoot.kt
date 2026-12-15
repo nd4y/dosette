@@ -1,6 +1,5 @@
 package icu.nd4y.dosette.ui
 
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
@@ -8,20 +7,15 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -29,12 +23,10 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
-import icu.nd4y.dosette.R
 import icu.nd4y.dosette.ui.appointments.AppointmentEditScreen
 import icu.nd4y.dosette.ui.appointments.AppointmentsScreen
 import icu.nd4y.dosette.ui.backup.BackupScreen
 import icu.nd4y.dosette.ui.cabinet.CabinetScreen
-import icu.nd4y.dosette.ui.designsystem.DosetteIcons
 import icu.nd4y.dosette.ui.designsystem.rememberDirectionalMotion
 import icu.nd4y.dosette.ui.meddetail.MedDetailScreen
 import icu.nd4y.dosette.ui.mededit.MedEditScreen
@@ -57,27 +49,17 @@ import icu.nd4y.dosette.ui.theme.DosetteTheme
 import icu.nd4y.dosette.ui.today.TodayScreen
 import icu.nd4y.dosette.ui.watchinstall.WatchInstallScreen
 
-private enum class DosetteTab(
-    @StringRes val label: Int,
-    val icon: ImageVector,
-) {
-    Today(R.string.tab_today, DosetteIcons.Today),
-    Cabinet(R.string.tab_cabinet, DosetteIcons.Pill),
-    More(R.string.tab_more, DosetteIcons.More),
-}
-
 @Composable
 fun DosetteRoot(modifier: Modifier = Modifier) {
-    var selectedTab by rememberSaveable { mutableIntStateOf(DosetteTab.Today.ordinal) }
+    var selectedTab by rememberSaveable { mutableStateOf(DosetteTab.Today) }
     // Bumped when the Today tab is tapped while already selected — the
     // timeline scrolls back to today (a tab reused as a "go home" button).
     var todayReselects by remember { mutableIntStateOf(0) }
-    val tabs = DosetteTab.entries
 
     val cabinetBackStack = rememberNavBackStack(CabinetKey)
     val moreBackStack = rememberNavBackStack(MoreKey)
     val bottomBarVisible =
-        when (tabs[selectedTab]) {
+        when (selectedTab) {
             DosetteTab.Cabinet -> cabinetBackStack.size <= 1
             DosetteTab.More -> moreBackStack.size <= 1
             else -> true
@@ -91,20 +73,11 @@ fun DosetteRoot(modifier: Modifier = Modifier) {
                 enter = slideInVertically { it },
                 exit = slideOutVertically { it },
             ) {
-                NavigationBar {
-                    tabs.forEachIndexed { index, tab ->
-                        NavigationBarItem(
-                            selected = index == selectedTab,
-                            onClick = {
-                                if (index == selectedTab && tab == DosetteTab.Today) {
-                                    todayReselects++
-                                } else {
-                                    selectedTab = index
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = null) },
-                            label = { Text(stringResource(tab.label)) },
-                        )
+                DosetteNavigationBar(selectedTab) { tab ->
+                    if (tab == DosetteTab.Today && selectedTab == tab) {
+                        todayReselects++
+                    } else {
+                        selectedTab = tab
                     }
                 }
             }
@@ -115,9 +88,9 @@ fun DosetteRoot(modifier: Modifier = Modifier) {
             targetState = selectedTab,
             transitionSpec = { tabMotion.transform(forward = targetState > initialState) },
             label = "tab",
-        ) { tabIndex ->
+        ) { tab ->
             TabContent(
-                tab = tabs[tabIndex],
+                tab = tab,
                 padding = padding,
                 cabinetBackStack = cabinetBackStack,
                 moreBackStack = moreBackStack,

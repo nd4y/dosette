@@ -2,6 +2,7 @@ package icu.nd4y.dosette.data.repository
 
 import androidx.room.withTransaction
 import icu.nd4y.dosette.data.db.AppDatabase
+import icu.nd4y.dosette.data.db.entity.WatchActionReceiptEntity
 import icu.nd4y.dosette.domain.inventory.InventoryPolicy
 import icu.nd4y.dosette.domain.model.DoseKind
 import icu.nd4y.dosette.domain.model.DoseLog
@@ -45,9 +46,20 @@ class PrnRecorder
                 val now = clock.instant()
                 val intakeAt = actedAt.coerceAtMost(now)
                 val date = intakeAt.atZone(clock.zone).toLocalDate()
-                val med = medicationRepository.getDetails(medicationId, cabinetId)
-                val schedule = med?.schedulesActiveOn(date)?.firstOrNull { it.type == ScheduleType.AS_NEEDED }
-                if (med == null || schedule == null) return@withTransaction null
+                val med = medicationRepository.getDetails(medicationId, cabinetId) ?: return@withTransaction null
+                val archivedAt = med.medication.archivedAt
+                // An offline watch may deliver a genuine pre-archive tap much later.
+                if (archivedAt != null && !intakeAt.isBefore(archivedAt)) {
+                    // A failed acknowledgement must not revive a stale tap after unarchiving.
+                    if (deliveryId != null) {
+                        val receipts = db.watchActionReceiptDao()
+                        if (!receipts.contains(deliveryId)) receipts.insert(WatchActionReceiptEntity(deliveryId))
+                    }
+                    return@withTransaction null
+                }
+                val schedule =
+                    med.schedulesActiveOn(date).firstOrNull { it.type == ScheduleType.AS_NEEDED }
+                        ?: return@withTransaction null
                 val variant = med.defaultVariant
                 val amount = schedule.defaultDoseAmount
                 val consumed =

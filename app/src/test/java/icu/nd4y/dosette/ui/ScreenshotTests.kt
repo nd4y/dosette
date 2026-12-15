@@ -1,6 +1,8 @@
 package icu.nd4y.dosette.ui
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.Scaffold
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
@@ -347,8 +349,7 @@ class ScreenshotTests {
                         LocalTime.of(8, 0),
                         MedicationForm.DROPS,
                         3,
-                        DoseUiStatus.TAKEN,
-                        LocalTime.of(8, 5),
+                        DoseUiStatus.MISSED,
                     ),
                     todayDose(
                         "m1",
@@ -373,7 +374,7 @@ class ScreenshotTests {
             // A snooze that crossed midnight: surfaced as the banner.
             unresolvedYesterday = true,
             prn = listOf(PrnMed("m5", "Ибупрофен", "400 мг", MedicationForm.TABLET, 4)),
-            takenCount = 3,
+            takenCount = 2,
             plannedCount = 5,
             nextDoseTime = LocalTime.of(20, 0),
             month = java.time.YearMonth.of(2026, 8),
@@ -391,12 +392,13 @@ class ScreenshotTests {
     ) {
         composeRule.setContent {
             DosetteTheme(dynamicColor = false) {
-                androidx.compose.material3.Surface(
-                    color = androidx.compose.material3.MaterialTheme.colorScheme.background,
-                ) {
+                Scaffold(
+                    bottomBar = { DosetteNavigationBar(DosetteTab.Today) {} },
+                    contentWindowInsets = WindowInsets(top = 24.dp),
+                ) { padding ->
                     TodayContent(
                         state = state,
-                        contentPadding = screenPadding,
+                        contentPadding = padding,
                         onTake = { _, _ -> },
                         onSkip = {},
                         onSnooze = { _, _ -> },

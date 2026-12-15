@@ -17,11 +17,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +46,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +63,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -582,7 +587,7 @@ private fun SlotHeader(
 }
 
 @Composable
-private fun DoseItem(
+internal fun DoseItem(
     dose: TodayDose,
     readOnly: Boolean,
     snoozePlaces: Set<PlaceId>,
@@ -604,6 +609,10 @@ private fun DoseItem(
         modifier = modifier,
     ) { animatedDose ->
         when {
+            animatedDose.archivedHistory || (readOnly && animatedDose.status == DoseUiStatus.PENDING) -> {
+                ReadOnlyDoseRow(animatedDose)
+            }
+
             animatedDose.status != DoseUiStatus.PENDING -> {
                 ActedDoseRow(
                     dose = animatedDose,
@@ -611,10 +620,6 @@ private fun DoseItem(
                     onSkip = { onSkip(animatedDose) },
                     onUndo = { onUndo(animatedDose) },
                 )
-            }
-
-            readOnly -> {
-                PlannedDoseRow(animatedDose)
             }
 
             else -> {
@@ -631,9 +636,9 @@ private fun DoseItem(
     }
 }
 
-/** A future dose: same anatomy, no actions — the day has not come yet. */
+/** Future plan or archive-day history: neither offers actions. */
 @Composable
-private fun PlannedDoseRow(dose: TodayDose) {
+private fun ReadOnlyDoseRow(dose: TodayDose) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -652,15 +657,18 @@ private fun PlannedDoseRow(dose: TodayDose) {
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text =
-                    listOfNotNull(dose.strengthText, stringResource(R.string.unit_pieces, dose.amountText))
-                        .joinToString(" · "),
+                text = actedSubtitle(dose),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Text(
-            text = dose.time.format(TimeFormat),
+            text =
+                if (dose.archivedHistory) {
+                    stringResource(R.string.med_archived_badge)
+                } else {
+                    dose.time.format(TimeFormat)
+                },
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -668,7 +676,7 @@ private fun PlannedDoseRow(dose: TodayDose) {
 }
 
 @Composable
-internal fun ActedDoseRow(
+private fun ActedDoseRow(
     dose: TodayDose,
     onTake: (IntakeTime) -> Unit,
     onSkip: () -> Unit,
@@ -677,6 +685,7 @@ internal fun ActedDoseRow(
     var menuOpen by remember { mutableStateOf(false) }
     var pickerOpen by remember { mutableStateOf(false) }
     val press = remember { PressPosition() }
+    val missed = dose.status == DoseUiStatus.MISSED
     Box {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -700,13 +709,14 @@ internal fun ActedDoseRow(
                 Text(
                     text = actedSubtitle(dose),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (dose.status == DoseUiStatus.MISSED) {
-                TextButton(onClick = { onTake(IntakeTime.Now) }) { Text(stringResource(R.string.action_take)) }
+            if (missed) {
+                TakeSplitButton(onTakeNow = { onTake(IntakeTime.Now) }, onMore = { menuOpen = true })
+            } else {
+                StatusCircle(taken = dose.status == DoseUiStatus.TAKEN)
             }
-            StatusCircle(dose.status)
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, offset = press.menuOffset) {
             if (dose.status != DoseUiStatus.TAKEN) {
@@ -806,36 +816,16 @@ private fun actedSubtitle(dose: TodayDose): String {
 }
 
 @Composable
-private fun StatusCircle(status: DoseUiStatus) {
+private fun StatusCircle(taken: Boolean) {
     val (bg, fg, icon) =
-        when (status) {
-            DoseUiStatus.TAKEN -> {
-                Triple(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, DosetteIcons.Check)
-            }
-
-            DoseUiStatus.SKIPPED -> {
-                Triple(
-                    MaterialTheme.colorScheme.surfaceContainerHighest,
-                    MaterialTheme.colorScheme.onSurfaceVariant,
-                    SkipIcon,
-                )
-            }
-
-            DoseUiStatus.MISSED -> {
-                Triple(
-                    MaterialTheme.colorScheme.errorContainer,
-                    MaterialTheme.colorScheme.onErrorContainer,
-                    CrossIcon,
-                )
-            }
-
-            DoseUiStatus.PENDING -> {
-                Triple(
-                    MaterialTheme.colorScheme.surfaceContainerHighest,
-                    MaterialTheme.colorScheme.onSurface,
-                    DosetteIcons.Check,
-                )
-            }
+        if (taken) {
+            Triple(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, DosetteIcons.Check)
+        } else {
+            Triple(
+                MaterialTheme.colorScheme.surfaceContainerHighest,
+                MaterialTheme.colorScheme.onSurfaceVariant,
+                SkipIcon,
+            )
         }
     Box(
         modifier = Modifier.size(28.dp).background(bg, CircleShape),
@@ -946,7 +936,7 @@ private fun PendingDoseCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TakeSplitButton(
+            PendingDoseActions(
                 dose = dose,
                 snoozePlaces = snoozePlaces,
                 onTake = onTake,
@@ -960,6 +950,53 @@ private fun PendingDoseCard(
 
 @Composable
 private fun TakeSplitButton(
+    onTakeNow: () -> Unit,
+    onMore: () -> Unit,
+) {
+    // Both targets grow with the label at larger font scales and share a single outline.
+    Row(
+        modifier =
+            Modifier
+                .height(IntrinsicSize.Min)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .fillMaxHeight()
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClick = onTakeNow)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.action_take),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
+        VerticalDivider(color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.45f))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .fillMaxHeight()
+                    .width(48.dp)
+                    .clickable(role = Role.Button, onClick = onMore),
+        ) {
+            Icon(
+                imageVector = ChevronDown,
+                contentDescription = stringResource(R.string.detail_more_actions),
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PendingDoseActions(
     dose: TodayDose,
     snoozePlaces: Set<PlaceId>,
     onTake: (IntakeTime) -> Unit,
@@ -971,110 +1008,83 @@ private fun TakeSplitButton(
     var pickerOpen by remember { mutableStateOf(false) }
     // Once the planned time has passed a take can say when it really
     // happened; a dose still ahead has nothing to date.
-    val due = remember(menuOpen) { !dose.date.atTime(dose.time).isAfter(LocalDateTime.now()) }
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        Surface(
-            onClick = { onTake(IntakeTime.Now) },
-            shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 6.dp, bottomEnd = 6.dp),
-            color = MaterialTheme.colorScheme.primary,
-        ) {
-            Text(
-                text = stringResource(R.string.action_take),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            )
-        }
-        Box {
-            Surface(
-                onClick = { menuOpen = true },
-                shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 22.dp, bottomEnd = 22.dp),
-                color = MaterialTheme.colorScheme.primary,
-            ) {
-                Box(modifier = Modifier.width(34.dp).height(44.dp), contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = ChevronDown,
-                        contentDescription = stringResource(R.string.detail_more_actions),
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                if (due) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.take_on_time, dose.time.format(TimeFormat))) },
-                        onClick = {
-                            menuOpen = false
-                            onTake(IntakeTime.OnTime)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.take_at)) },
-                        onClick = {
-                            menuOpen = false
-                            pickerOpen = true
-                        },
-                    )
-                }
+    val due = remember(menuOpen, dose.key) { !dose.date.atTime(dose.time).isAfter(LocalDateTime.now()) }
+    Box {
+        TakeSplitButton(onTakeNow = { onTake(IntakeTime.Now) }, onMore = { menuOpen = true })
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            if (due) {
                 DropdownMenuItem(
-                    text = { Text(stringResource(R.string.action_skip)) },
+                    text = { Text(stringResource(R.string.take_on_time, dose.time.format(TimeFormat))) },
                     onClick = {
                         menuOpen = false
-                        onSkip()
+                        onTake(IntakeTime.OnTime)
                     },
                 )
-                // A snooze parks a ringing reminder; for a past or future dose
-                // there is nothing to park, so the entries stay away.
-                if (dose.reminderActive) {
-                    SNOOZE_MINUTE_CHOICES.forEach { minutes ->
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.snooze_for_min, minutes)) },
-                            onClick = {
-                                menuOpen = false
-                                onSnooze(SnoozeTarget.ForMinutes(minutes))
-                            },
-                        )
-                    }
-                    if (PlaceId.HOME in snoozePlaces) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.snooze_until_home)) },
-                            onClick = {
-                                menuOpen = false
-                                onSnooze(SnoozeTarget.UntilPlace(PlaceId.HOME))
-                            },
-                        )
-                    }
-                    if (PlaceId.WORK in snoozePlaces) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.snooze_until_work)) },
-                            onClick = {
-                                menuOpen = false
-                                onSnooze(SnoozeTarget.UntilPlace(PlaceId.WORK))
-                            },
-                        )
-                    }
-                }
-                if (onDeleteOneOff != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.take_at)) },
+                    onClick = {
+                        menuOpen = false
+                        pickerOpen = true
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.action_skip)) },
+                onClick = {
+                    menuOpen = false
+                    onSkip()
+                },
+            )
+            // A snooze parks a ringing reminder; for a past or future dose
+            // there is nothing to park, so the entries stay away.
+            if (dose.reminderActive) {
+                SNOOZE_MINUTE_CHOICES.forEach { minutes ->
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.oneoff_delete)) },
+                        text = { Text(stringResource(R.string.snooze_for_min, minutes)) },
                         onClick = {
                             menuOpen = false
-                            onDeleteOneOff()
+                            onSnooze(SnoozeTarget.ForMinutes(minutes))
+                        },
+                    )
+                }
+                if (PlaceId.HOME in snoozePlaces) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.snooze_until_home)) },
+                        onClick = {
+                            menuOpen = false
+                            onSnooze(SnoozeTarget.UntilPlace(PlaceId.HOME))
+                        },
+                    )
+                }
+                if (PlaceId.WORK in snoozePlaces) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.snooze_until_work)) },
+                        onClick = {
+                            menuOpen = false
+                            onSnooze(SnoozeTarget.UntilPlace(PlaceId.WORK))
                         },
                     )
                 }
             }
-            if (pickerOpen) {
-                IntakeTimePicker(
-                    dose = dose,
-                    onPick = { intake ->
-                        pickerOpen = false
-                        onTake(intake)
+            if (onDeleteOneOff != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.oneoff_delete)) },
+                    onClick = {
+                        menuOpen = false
+                        onDeleteOneOff()
                     },
-                    onDismiss = { pickerOpen = false },
                 )
             }
+        }
+        if (pickerOpen) {
+            IntakeTimePicker(
+                dose = dose,
+                onPick = { intake ->
+                    pickerOpen = false
+                    onTake(intake)
+                },
+                onDismiss = { pickerOpen = false },
+            )
         }
     }
 }
@@ -1129,15 +1139,6 @@ private fun PrnRow(
 }
 
 private val DAY_SWITCH_THRESHOLD = 96.dp
-
-private val CrossIcon: ImageVector by lazy {
-    strokeGlyph("Cross", strokeWidth = 3f) {
-        moveTo(6f, 6f)
-        lineToRelative(12f, 12f)
-        moveTo(18f, 6f)
-        lineTo(6f, 18f)
-    }
-}
 
 private val SkipIcon: ImageVector by lazy {
     strokeGlyph("Skip", strokeWidth = 2.6f) {

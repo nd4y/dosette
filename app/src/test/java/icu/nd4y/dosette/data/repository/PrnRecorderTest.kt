@@ -51,6 +51,39 @@ class PrnRecorderTest {
     }
 
     @Test
+    fun `stale PRN taps after archiving cannot debit inventory even on retry after restore`() =
+        runBlocking {
+            val recorder = PrnRecorder(medications, logs, clock, db)
+            medications.archive("m1", testInstant.minusSeconds(1))
+
+            assertThat(recorder.record("m1")).isNull()
+            assertThat(recorder.record("m1", deliveryId = "stale")).isNull()
+            medications.unarchive("m1")
+            assertThat(recorder.record("m1", deliveryId = "stale")).isNull()
+            assertThat(db.backupDao().doseLogs()).isEmpty()
+            assertThat(medications.getVariant("v1")?.currentStock).isEqualTo(10.0)
+        }
+
+    @Test
+    fun `a delayed PRN tap from before archive still counts once`() =
+        runBlocking {
+            val recorder = PrnRecorder(medications, logs, clock, db)
+            medications.archive("m1", testInstant)
+            val tappedAt = testInstant.minusSeconds(1)
+
+            assertThat(recorder.record("m1", tappedAt, deliveryId = "early")).isNotNull()
+            assertThat(recorder.record("m1", tappedAt, deliveryId = "early")).isNull()
+            assertThat(
+                db
+                    .backupDao()
+                    .doseLogs()
+                    .single()
+                    .actedAt,
+            ).isEqualTo(tappedAt)
+            assertThat(medications.getVariant("v1")?.currentStock).isEqualTo(9.0)
+        }
+
+    @Test
     fun `backup replacement cannot split PRN parameter read from its log and stock write`() =
         runBlocking {
             withTimeout(10_000) {

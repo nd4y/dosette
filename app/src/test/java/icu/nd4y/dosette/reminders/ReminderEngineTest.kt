@@ -43,7 +43,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
-private class MutableClock(
+internal class MutableClock(
     var current: Instant,
     private val zoneId: ZoneId,
 ) : Clock() {
@@ -58,7 +58,7 @@ private class MutableClock(
     }
 }
 
-private class FakeNotifier : ReminderNotifier {
+internal class FakeNotifier : ReminderNotifier {
     val snapshots = mutableListOf<List<ReminderPayload>>()
 
     override fun syncReminders(
@@ -173,26 +173,25 @@ private class FakeSettingsRepository : SettingsRepository {
     override suspend fun replaceAll(settings: AppSettings) = Unit
 }
 
-@RunWith(RobolectricTestRunner::class)
-class ReminderEngineTest {
-    private val zone = ZoneId.of("Europe/Moscow")
+internal abstract class ReminderEngineFixture {
+    protected val zone = ZoneId.of("Europe/Moscow")
 
     // 2026-08-29, dose slot at 08:00 local.
-    private val doseInstant: Instant =
+    protected val doseInstant: Instant =
         LocalDate
             .parse("2026-08-29")
             .atTime(8, 0)
             .atZone(zone)
             .toInstant()
-    private val key = OccurrenceKey("m1", LocalDate.parse("2026-08-29"), LocalTime.of(8, 0))
+    protected val key = OccurrenceKey("m1", LocalDate.parse("2026-08-29"), LocalTime.of(8, 0))
 
-    private lateinit var db: AppDatabase
-    private lateinit var clock: MutableClock
-    private lateinit var notifier: FakeNotifier
-    private lateinit var engine: ReminderEngine
-    private lateinit var stateRepository: ReminderStateRepositoryImpl
-    private lateinit var doseLogRepository: DoseLogRepositoryImpl
-    private lateinit var medicationRepository: MedicationRepositoryImpl
+    protected lateinit var db: AppDatabase
+    protected lateinit var clock: MutableClock
+    protected lateinit var notifier: FakeNotifier
+    protected lateinit var engine: ReminderEngine
+    protected lateinit var stateRepository: ReminderStateRepositoryImpl
+    protected lateinit var doseLogRepository: DoseLogRepositoryImpl
+    protected lateinit var medicationRepository: MedicationRepositoryImpl
 
     @Before
     fun setUp() {
@@ -234,75 +233,14 @@ class ReminderEngineTest {
         }
     }
 
-    @Test
-    fun `scheduled take and undo use the captured source after selection changes`() =
-        runTest {
-            val cabinets = db.cabinetDao()
-            cabinets.upsert(
-                icu.nd4y.dosette.data.db.entity
-                    .CabinetEntity("travel", "p1", "Travel", 1, doseInstant),
-            )
-            db.medicationVariantDao().setStock("v75", 0.5, "travel")
-            engine.onUserAction(key, UserDoseAction.TAKE, "travel")
-            val log = requireNotNull(doseLogRepository.getScheduled(key))
-            assertThat(log.cabinetId).isEqualTo("travel")
-            assertThat(log.consumedUnits).isEqualTo(0.5)
-            assertThat(db.medicationVariantDao().getAt("v75", "main:p1")?.currentStock).isEqualTo(10.0)
-            cabinets.select("p1", "main:p1")
-            engine.undoDose(key)
-            assertThat(db.medicationVariantDao().getAt("v75", "travel")?.currentStock).isEqualTo(0.5)
-            assertThat(db.medicationVariantDao().getAt("v75", "main:p1")?.currentStock).isEqualTo(10.0)
-        }
-
-    @Test
-    fun `old watch without a source uses migrated default and new watch captures its source once`() =
-        runTest {
-            db.cabinetDao().upsert(
-                icu.nd4y.dosette.data.db.entity
-                    .CabinetEntity("travel", "p1", "Travel", 1, doseInstant),
-            )
-            db.medicationVariantDao().setStock("v75", 7.0, "travel")
-            db.cabinetDao().select("p1", "travel")
-            engine.onWatchAction(key, UserDoseAction.TAKE, clock.instant(), "legacy")
-            assertThat(db.medicationVariantDao().getAt("v75", "main:p1")?.currentStock).isEqualTo(8.0)
-            assertThat(db.medicationVariantDao().getAt("v75", "travel")?.currentStock).isEqualTo(7.0)
-            engine.undoDose(key)
-            clock.advance(Duration.ofSeconds(1))
-            engine.onWatchAction(key, UserDoseAction.TAKE, clock.instant(), "modern", "travel")
-            engine.onWatchAction(key, UserDoseAction.TAKE, clock.instant(), "modern", "travel")
-            assertThat(db.medicationVariantDao().getAt("v75", "main:p1")?.currentStock).isEqualTo(10.0)
-            assertThat(db.medicationVariantDao().getAt("v75", "travel")?.currentStock).isEqualTo(5.0)
-        }
-
-    @Test
-    fun `unknown cabinet source is ignored without taking from the selected cabinet`() =
-        runTest {
-            engine.onWatchAction(key, UserDoseAction.TAKE, clock.instant(), "invalid-source", "missing")
-            assertThat(doseLogRepository.getScheduled(key)).isNull()
-            assertThat(db.medicationVariantDao().getById("v75")?.currentStock).isEqualTo(10.0)
-        }
-
-    @Test
-    fun `take to skip flip restores the actual source before a new source take`() =
-        runTest {
-            db.cabinetDao().upsert(
-                icu.nd4y.dosette.data.db.entity
-                    .CabinetEntity("travel", "p1", "Travel", 1, doseInstant),
-            )
-            db.medicationVariantDao().setStock("v75", 8.0, "travel")
-            engine.onUserAction(key, UserDoseAction.TAKE, "travel")
-            engine.onUserAction(key, UserDoseAction.SKIP)
-            assertThat(db.medicationVariantDao().getAt("v75", "travel")?.currentStock).isEqualTo(8.0)
-            engine.onUserAction(key, UserDoseAction.TAKE, "main:p1")
-            assertThat(db.medicationVariantDao().getAt("v75", "main:p1")?.currentStock).isEqualTo(8.0)
-            assertThat(doseLogRepository.getScheduled(key)?.cabinetId).isEqualTo("main:p1")
-        }
-
     @After
     fun tearDown() {
         db.close()
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+internal class ReminderEngineTest : ReminderEngineFixture() {
     @Test
     fun `due occurrence posts an audible reminder and persists state`() =
         runTest {
@@ -647,6 +585,38 @@ class ReminderEngineTest {
         }
 
     @Test
+    fun `a moved dose can be corrected from its log but an obsolete tap cannot recreate it`() =
+        runTest {
+            engine.onUserAction(key, UserDoseAction.SKIP)
+            db.scheduleDao().delete("s1")
+            engine.onUserAction(key, UserDoseAction.TAKE)
+            assertThat(doseLogRepository.getScheduled(key)?.status).isEqualTo(DoseStatus.TAKEN)
+            assertThat(db.medicationVariantDao().getById("v75")?.currentStock).isEqualTo(8.0)
+            engine.undoDose(key)
+            engine.onUserAction(key, UserDoseAction.TAKE)
+            assertThat(doseLogRepository.getScheduled(key)).isNull()
+            assertThat(db.medicationVariantDao().getById("v75")?.currentStock).isEqualTo(10.0)
+        }
+
+    @Test
+    fun `correcting an earlier mark consumes its logged amount after an amount edit`() =
+        runTest {
+            engine.onUserAction(key, UserDoseAction.SKIP)
+            db.scheduleDao().delete("s1")
+            db.scheduleDao().insertWithTimes(
+                scheduleEntity(id = "s2", startDate = key.date),
+                listOf(scheduleTimeEntity(id = "t2", scheduleId = "s2", doseAmount = 3.0)),
+            )
+            engine.onUserAction(key, UserDoseAction.TAKE)
+            val log = requireNotNull(doseLogRepository.getScheduled(key))
+            assertThat(log.amount).isEqualTo(1.0)
+            assertThat(log.consumedUnits).isEqualTo(2.0)
+            assertThat(db.medicationVariantDao().getById("v75")?.currentStock).isEqualTo(8.0)
+            engine.onUserAction(key, UserDoseAction.SKIP)
+            assertThat(db.medicationVariantDao().getById("v75")?.currentStock).isEqualTo(10.0)
+        }
+
+    @Test
     fun `state whose slot vanished in a schedule edit is cancelled`() =
         runTest {
             engine.processDueEvents()
@@ -841,5 +811,153 @@ class ReminderEngineTest {
             assertThat(notifier.reminders).hasSize(posted)
             assertThat(notifier.snapshots.last().map { it.key }).containsExactly(key)
             assertThat(stateRepository.get(key)).isNotNull()
+        }
+}
+
+@RunWith(RobolectricTestRunner::class)
+internal class ReminderActionsTest : ReminderEngineFixture() {
+    @Test
+    fun `scheduled take and undo use the captured source after selection changes`() =
+        runTest {
+            val cabinets = db.cabinetDao()
+            cabinets.upsert(
+                icu.nd4y.dosette.data.db.entity
+                    .CabinetEntity("travel", "p1", "Travel", 1, doseInstant),
+            )
+            db.medicationVariantDao().setStock("v75", 0.5, "travel")
+            engine.onUserAction(key, UserDoseAction.TAKE, "travel")
+            val log = requireNotNull(doseLogRepository.getScheduled(key))
+            assertThat(log.cabinetId).isEqualTo("travel")
+            assertThat(log.consumedUnits).isEqualTo(0.5)
+            assertThat(db.medicationVariantDao().getAt("v75", "main:p1")?.currentStock).isEqualTo(10.0)
+            cabinets.select("p1", "main:p1")
+            engine.undoDose(key)
+            assertThat(db.medicationVariantDao().getAt("v75", "travel")?.currentStock).isEqualTo(0.5)
+            assertThat(db.medicationVariantDao().getAt("v75", "main:p1")?.currentStock).isEqualTo(10.0)
+        }
+
+    @Test
+    fun `old watch without a source uses migrated default and new watch captures its source once`() =
+        runTest {
+            db.cabinetDao().upsert(
+                icu.nd4y.dosette.data.db.entity
+                    .CabinetEntity("travel", "p1", "Travel", 1, doseInstant),
+            )
+            db.medicationVariantDao().setStock("v75", 7.0, "travel")
+            db.cabinetDao().select("p1", "travel")
+            engine.onWatchAction(key, UserDoseAction.TAKE, clock.instant(), "legacy")
+            assertThat(db.medicationVariantDao().getAt("v75", "main:p1")?.currentStock).isEqualTo(8.0)
+            assertThat(db.medicationVariantDao().getAt("v75", "travel")?.currentStock).isEqualTo(7.0)
+            engine.undoDose(key)
+            clock.advance(Duration.ofSeconds(1))
+            engine.onWatchAction(key, UserDoseAction.TAKE, clock.instant(), "modern", "travel")
+            engine.onWatchAction(key, UserDoseAction.TAKE, clock.instant(), "modern", "travel")
+            assertThat(db.medicationVariantDao().getAt("v75", "main:p1")?.currentStock).isEqualTo(10.0)
+            assertThat(db.medicationVariantDao().getAt("v75", "travel")?.currentStock).isEqualTo(5.0)
+        }
+
+    @Test
+    fun `unknown cabinet source is ignored without taking from the selected cabinet`() =
+        runTest {
+            engine.onWatchAction(key, UserDoseAction.TAKE, clock.instant(), "invalid-source", "missing")
+            assertThat(doseLogRepository.getScheduled(key)).isNull()
+            assertThat(db.medicationVariantDao().getById("v75")?.currentStock).isEqualTo(10.0)
+        }
+
+    @Test
+    fun `take to skip flip restores the actual source before a new source take`() =
+        runTest {
+            db.cabinetDao().upsert(
+                icu.nd4y.dosette.data.db.entity
+                    .CabinetEntity("travel", "p1", "Travel", 1, doseInstant),
+            )
+            db.medicationVariantDao().setStock("v75", 8.0, "travel")
+            engine.onUserAction(key, UserDoseAction.TAKE, "travel")
+            engine.onUserAction(key, UserDoseAction.SKIP)
+            assertThat(db.medicationVariantDao().getAt("v75", "travel")?.currentStock).isEqualTo(8.0)
+            engine.onUserAction(key, UserDoseAction.TAKE, "main:p1")
+            assertThat(db.medicationVariantDao().getAt("v75", "main:p1")?.currentStock).isEqualTo(8.0)
+            assertThat(doseLogRepository.getScheduled(key)?.cabinetId).isEqualTo("main:p1")
+        }
+
+    @Test
+    fun `taking the previous evening dose before the midnight alarm still alerts the new dose`() =
+        runTest {
+            val tomorrow = key.date.plusDays(1)
+            val evening = key.copy(time = LocalTime.of(23, 55))
+            val midnight = key.copy(date = tomorrow, time = LocalTime.MIDNIGHT)
+            db.scheduleDao().insertWithTimes(
+                scheduleEntity(id = "late", startDate = key.date),
+                listOf(scheduleTimeEntity(id = "late-slot", scheduleId = "late", timeMinutes = 23 * 60 + 55)),
+            )
+            db.scheduleDao().insertWithTimes(
+                scheduleEntity(id = "night", startDate = tomorrow),
+                listOf(scheduleTimeEntity(id = "night-slot", scheduleId = "night", timeMinutes = 0)),
+            )
+            clock.current =
+                evening.date
+                    .atTime(evening.time)
+                    .atZone(zone)
+                    .toInstant()
+            engine.processDueEvents()
+            assertThat(notifier.snapshots.last().map { it.key }).containsExactly(evening)
+
+            // A phone action can win the race with a delayed system alarm.
+            clock.current = tomorrow.atStartOfDay(zone).toInstant().plusSeconds(5)
+            engine.onUserAction(evening, UserDoseAction.TAKE)
+            assertThat(notifier.snapshots.last().map { it.key }).containsExactly(midnight)
+            assertThat(stateRepository.get(midnight)?.phase).isEqualTo(ReminderPhase.ACTIVE)
+            engine.processDueEvents()
+            assertThat(notifier.reminders.count { it.first.key == midnight && it.second }).isEqualTo(1)
+        }
+
+    @Test
+    fun `a watch take only overrides the cabinet for the dose it marks`() =
+        runTest {
+            db.cabinetDao().upsert(
+                icu.nd4y.dosette.data.db.entity
+                    .CabinetEntity("travel", "p1", "Travel", 1, doseInstant),
+            )
+            db.medicationVariantDao().setStock("v75", 7.0, "travel")
+            db.cabinetDao().select("p1", "travel")
+            db.scheduleDao().insertWithTimes(
+                scheduleEntity(id = "early", startDate = key.date),
+                listOf(scheduleTimeEntity(id = "early-slot", scheduleId = "early", timeMinutes = 7 * 60 + 50)),
+            )
+            val early = key.copy(time = LocalTime.of(7, 50))
+            engine.processDueEvents()
+            engine.onWatchAction(early, UserDoseAction.TAKE, clock.instant(), "take-early", "main:p1")
+
+            assertThat(doseLogRepository.getScheduled(early)?.cabinetId).isEqualTo("main:p1")
+            val remaining = notifier.snapshots.last().single()
+            assertThat(remaining.key).isEqualTo(key)
+            assertThat(remaining.cabinetId).isEqualTo("travel")
+        }
+
+    @Test
+    fun `an unrelated pass never starts a dose before its scheduled time`() =
+        runTest {
+            clock.current = doseInstant.minusSeconds(15)
+            engine.processDueEvents()
+            assertThat(notifier.reminders).isEmpty()
+            clock.current = doseInstant
+            engine.processDueEvents()
+            assertThat(notifier.reminders.single().second).isTrue()
+        }
+
+    @Test
+    fun `a snooze lasts until the requested instant even on an unrelated pass`() =
+        runTest {
+            engine.processDueEvents()
+            engine.onUserAction(key, UserDoseAction.SNOOZE)
+            val wakeAt = requireNotNull(stateRepository.get(key)?.snoozedUntil)
+            clock.current = wakeAt.minusSeconds(1)
+            engine.processDueEvents()
+            assertThat(stateRepository.get(key)?.phase).isEqualTo(ReminderPhase.SNOOZED)
+            assertThat(notifier.snapshots.last()).isEmpty()
+            clock.current = wakeAt
+            engine.processDueEvents()
+            assertThat(stateRepository.get(key)?.phase).isEqualTo(ReminderPhase.ACTIVE)
+            assertThat(notifier.reminders.count { it.second }).isEqualTo(2)
         }
 }

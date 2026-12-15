@@ -77,6 +77,8 @@ data class TodayDose(
     val preview: Boolean = false,
     val cabinetId: String? = null,
     val cabinetName: String? = null,
+    /** Already logged on the archive date, shown without intake or correction actions. */
+    val archivedHistory: Boolean = false,
 ) {
     val key: OccurrenceKey get() = OccurrenceKey(medicationId, date, time)
     val slot: DaySlot
@@ -228,9 +230,18 @@ class TodayViewModel
         ): TodayUiState {
             val today = inputs.today
             val active = meds.filter { !it.medication.isArchived }
-            val doses = buildDayDoses(inputs.selected, meds, logs, clock.zone, activeReminders)
-            val todayDoses =
-                if (inputs.selected == today) doses else buildDayDoses(today, meds, logs, clock.zone)
+
+            fun timeline(date: LocalDate) =
+                buildDayDoses(
+                    date,
+                    meds,
+                    logs,
+                    clock.zone,
+                    DayDisplay(activeReminders, includeArchiveDayHistory = !date.isAfter(today)),
+                )
+
+            val doses = timeline(inputs.selected)
+            val todayDoses = if (inputs.selected == today) doses else timeline(today)
 
             val prn =
                 active

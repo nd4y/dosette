@@ -92,6 +92,11 @@ object BackupMapper {
                     "(${BackupSnapshot.CURRENT_SCHEMA_VERSION}); update the app first",
             )
         }
+        // With no cabinet definitions stockRows() falls back to legacy balances.
+        // Never take that path when it would discard an explicit stock ledger.
+        check(snapshot.profiles.none { it.cabinets.isEmpty() && it.stocks.isNotEmpty() }) {
+            "stock entries without cabinet definitions"
+        }
         val profiles = snapshot.profiles.map { it.toDomain() }
         val medications = snapshot.profiles.flatMap { p -> p.medications.map { it.toDomain(p.id) } }
         val variants =
@@ -272,6 +277,11 @@ object BackupMapper {
         }
         for (log in data.doseLogs) {
             log.cabinetId?.let { check(cabinets[it]?.profileId == log.profileId) { "dose source crosses profiles" } }
+            // A deleted variant is valid history. A live one can receive stock on undo.
+            val variant = variants[log.variantId]
+            check(variant == null || variant.medicationId == log.medicationId) {
+                "dose log ${log.id} uses another medication's variant"
+            }
         }
     }
 

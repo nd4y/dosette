@@ -86,7 +86,8 @@ class ReminderEngine
             cabinetId: String? = null,
         ): Unit =
             mutex.withLock {
-                val world = loadWorld().withSource(medicationRepository, key, cabinetId) ?: return@withLock
+                val loaded = loadWorld()
+                val world = loaded.withSource(medicationRepository, key, cabinetId) ?: return@withLock
                 val event =
                     when (action) {
                         UserDoseAction.TAKE -> {
@@ -102,8 +103,7 @@ class ReminderEngine
                         }
                     }
                 watchActions.applyLocal(key, clock.instant()) { applyEvent(world, key, event) }
-                syncGeofences(world)
-                rescheduleLocked(world)
+                processDueLocked(loaded)
             }
 
         /**
@@ -136,8 +136,7 @@ class ReminderEngine
                         }
                     applyEvent(world, key, event)
                 }
-                syncGeofences(world)
-                rescheduleLocked(world)
+                processDueLocked(loaded)
             }
 
         /** Snooze with an explicit target (duration or place) from the app UI. */
@@ -148,8 +147,7 @@ class ReminderEngine
             mutex.withLock {
                 val world = loadWorld()
                 watchActions.applyLocal(key, clock.instant()) { applyEvent(world, key, NagEvent.Snooze(target)) }
-                syncGeofences(world)
-                rescheduleLocked(world)
+                processDueLocked(world)
             }
 
         /**
@@ -163,10 +161,10 @@ class ReminderEngine
             cabinetId: String? = null,
         ): Unit =
             mutex.withLock {
-                val world = loadWorld().withSource(medicationRepository, key, cabinetId) ?: return@withLock
+                val loaded = loadWorld()
+                val world = loaded.withSource(medicationRepository, key, cabinetId) ?: return@withLock
                 watchActions.applyLocal(key, clock.instant()) { applyEvent(world, key, NagEvent.Take(actedAt)) }
-                syncGeofences(world)
-                rescheduleLocked(world)
+                processDueLocked(loaded)
             }
 
         /**
@@ -243,8 +241,7 @@ class ReminderEngine
                 world.states
                     .filter { it.snoozedUntilPlace == place }
                     .forEach { state -> applyEvent(world, state.occurrenceKey, NagEvent.PlaceReached(place)) }
-                syncGeofences(world)
-                rescheduleLocked(world)
+                processDueLocked(world)
             }
 
         /** deleteIntent fired: the user swiped the ongoing reminder away. */
@@ -289,21 +286,23 @@ class ReminderEngine
         /** Runs [block] with the engine held still — a data swap must not race a reminder pass. */
         suspend fun <T> exclusive(block: suspend () -> T): T = mutex.withLock { block() }
 
+        // Every action that replaces the single system alarm must first catch up
+        // other doses. Otherwise a tap just after midnight can replace the alarm
+        // for a dose that is due but whose broadcast has not arrived yet.
         private suspend fun processDueLocked(preloaded: World? = null) {
             val world = preloaded ?: loadWorld()
             val now = clock.instant()
-            val slackEnd = now.plus(SLACK)
+            val slackEnd = now.plus(APPOINTMENT_SLACK)
 
-            handleDueOccurrences(world, now, slackEnd)
-            handleStates(world, now, slackEnd)
+            handleDueOccurrences(world, now)
+            handleStates(world, now)
             appointmentReminders.postDue(world.appointments, world.appointmentSweepMark, now, slackEnd, clock.zone)
-            rescheduleLocked(world)
+            rescheduleLocked(world, now)
         }
 
         private suspend fun handleDueOccurrences(
             world: World,
             now: Instant,
-            slackEnd: Instant,
         ) {
             val zone = clock.zone
             val today = now.atZone(zone).toLocalDate()
@@ -331,7 +330,7 @@ class ReminderEngine
                     val instant = occurrence.instantAt(zone)
                     val actionable =
                         !overArchive &&
-                            !instant.isAfter(slackEnd) &&
+                            !instant.isAfter(now) &&
                             occurrence.key !in logged &&
                             !world.stateByKey.containsKey(occurrence.key)
                     if (!actionable) continue
@@ -367,7 +366,6 @@ class ReminderEngine
         private suspend fun handleStates(
             world: World,
             now: Instant,
-            slackEnd: Instant,
         ) {
             for (state in world.states) {
                 val nagSettings = world.settingsFor(state.occurrenceKey)
@@ -403,7 +401,7 @@ class ReminderEngine
                     }
 
                     ReminderPhase.SNOOZED -> {
-                        handleSnoozedState(world, state, slackEnd)
+                        handleSnoozedState(world, state, now)
                     }
                 }
             }
@@ -413,7 +411,7 @@ class ReminderEngine
         private suspend fun handleSnoozedState(
             world: World,
             state: ReminderState,
-            slackEnd: Instant,
+            now: Instant,
         ) {
             val place = state.snoozedUntilPlace
             if (place != null) {
@@ -422,7 +420,7 @@ class ReminderEngine
                 // in settings after the snooze can never signal — reactivate
                 // then instead of polling forever.
                 val config = world.places[place]?.takeIf { it.isConfigured }
-                val ceilingHit = state.snoozedUntil?.isAfter(slackEnd) == false
+                val ceilingHit = state.snoozedUntil?.isAfter(now) == false
                 if (config == null || placeMonitor.isCurrentlyAt(config)) {
                     applyEvent(world, state.occurrenceKey, NagEvent.PlaceReached(place))
                 } else if (ceilingHit) {
@@ -433,7 +431,7 @@ class ReminderEngine
                 // Grace deliberately does not end a snooze early: waking from
                 // one restarts the grace window (NagStateMachine.onSnoozeExpired),
                 // so only the expiry itself matters here.
-                val snoozeOver = state.snoozedUntil?.isAfter(slackEnd) == false
+                val snoozeOver = state.snoozedUntil?.isAfter(now) == false
                 if (snoozeOver) applyEvent(world, state.occurrenceKey, NagEvent.SnoozeExpired)
             }
         }
@@ -530,10 +528,8 @@ class ReminderEngine
             effect: NagEffect.FinalizeDose,
         ) {
             val status = effect.status
-            // No occurrence — the schedule was deleted or replaced under a
-            // live state; nothing to record. A log already in this status is
-            // left alone so its actedAt survives repeated delivery.
-            val occurrence = occurrenceFor(med, key) ?: return
+            // Corrections can target a logged dose even after a schedule edit
+            // moved the slot. A stale tap with neither a log nor a slot is ignored.
             if (prior.log?.status == status) return
             // Flipping an already-taken dose away from TAKEN returns the
             // stock its log consumed before the row is overwritten (and its
@@ -546,9 +542,18 @@ class ReminderEngine
                     .toInstant()
             // A stated intake time (a late mark) wins over the moment of the action.
             val actedAt = if (status == DoseStatus.MISSED) null else effect.actedAt ?: clock.instant()
-            doseLogRepository.finalizeScheduled(
-                occurrence.toScheduledLog(med, scheduledAt, status, actedAt, clock.instant()),
-            )
+            val now = clock.instant()
+            val log =
+                prior.log?.copy(
+                    status = status,
+                    actedAt = actedAt,
+                    updatedAt = now,
+                    variantId = null,
+                    cabinetId = null,
+                    cabinetName = null,
+                    consumedUnits = null,
+                ) ?: occurrenceFor(med, key)?.toScheduledLog(med, scheduledAt, status, actedAt, now) ?: return
+            doseLogRepository.finalizeScheduled(log)
         }
 
         private suspend fun decrementStock(
@@ -557,25 +562,23 @@ class ReminderEngine
             key: OccurrenceKey,
         ) {
             val variant = med?.defaultVariant?.takeIf { it.trackingEnabled }
-            // The amount of THIS slot, not today's first one: slots can carry
-            // different doses, and the decrement must match the log. No slot
-            // (a stale notification after an edit) — no log, no decrement.
-            val amount = med?.let { occurrenceFor(it, key)?.amount }
-            if (variant == null || amount == null) return
+            // FinalizeDose runs first in the same transaction. Use the recorded
+            // amount, never the replacement schedule's amount for the same time.
+            val log = doseLogRepository.getScheduled(key)
+            if (variant == null || log?.status != DoseStatus.TAKEN) return
             val units =
-                InventoryPolicy.unitsForDose(amount, med.medication.strengthValue, variant.strengthValue)
+                InventoryPolicy.unitsForDose(log.amount, med.medication.strengthValue, variant.strengthValue)
             // Before and after come from one transaction: an as-needed take
             // or a recount landing in between must not fake or hide the crossing.
             val change = medicationRepository.consumeStock(variant.id, units, variant.cabinetId) ?: return
-            doseLogRepository.getScheduled(key)?.let { log ->
-                doseLogRepository.finalizeScheduled(
-                    log.copy(
-                        consumedUnits = change.before - change.after,
-                        cabinetId = change.cabinetId,
-                        cabinetName = variant.cabinetName,
-                    ),
-                )
-            }
+            doseLogRepository.finalizeScheduled(
+                log.copy(
+                    variantId = variant.id,
+                    consumedUnits = change.before - change.after,
+                    cabinetId = change.cabinetId,
+                    cabinetName = variant.cabinetName,
+                ),
+            )
             if (world.lowStockNotifyEnabled &&
                 InventoryPolicy.crossedLowThreshold(change.before, change.after, variant.lowStockThreshold)
             ) {
@@ -587,7 +590,10 @@ class ReminderEngine
             }
         }
 
-        private suspend fun rescheduleLocked(world: World) {
+        private suspend fun rescheduleLocked(
+            world: World,
+            sweptAt: Instant,
+        ) {
             notifier.syncReminders(
                 world.stateByKey.values
                     .filter { it.phase == ReminderPhase.ACTIVE }
@@ -601,11 +607,13 @@ class ReminderEngine
                     .flatMap { it.schedules }
                     .filter { it.remindersEnabled }
             val states = reminderStateRepository.getAll()
-            val today = clock.instant().atZone(clock.zone).toLocalDate()
+            // Plan from the same instant we swept through, including when
+            // processing itself crosses a dose time or the date boundary.
+            val today = sweptAt.atZone(clock.zone).toLocalDate()
             val appointments = appointmentRepository.getAllFrom(today)
             val plan =
                 AlarmPlanner.nextAlarm(
-                    clock.instant(),
+                    sweptAt,
                     clock.zone,
                     AlarmObligations(
                         schedules,
@@ -622,7 +630,7 @@ class ReminderEngine
             alarmScheduler.scheduleExact(plan.at, alarmClock = world.alarmClock && plan.reason.wakesUser)
             // The day's remaining dose times go to device-protected storage
             // too: a reboot before the first unlock can still ring them.
-            alarmScheduler.rememberUpcoming(upcomingDoseInstants(schedules, today, clock.instant(), clock.zone))
+            alarmScheduler.rememberUpcoming(upcomingDoseInstants(schedules, today, sweptAt, clock.zone))
             // Every mutating entry point ends here, so the widget and the watch stay in step.
             mirrorRefresher.refresh()
         }
@@ -670,7 +678,6 @@ class ReminderEngine
                 medications = medications,
                 allMedications = allMedications,
                 medicationById = medications.associateBy { it.medication.id },
-                states = states,
                 stateByKey = states.associateBy { it.occurrenceKey }.toMutableMap(),
                 appointments = appointmentRepository.getAllFrom(today),
                 profileNames = profiles.associate { it.id to it.name },
@@ -696,13 +703,18 @@ class ReminderEngine
             /** Archived ones too — swept for missed doses, never alerted. */
             val allMedications: List<MedicationDetails>,
             val medicationById: Map<String, MedicationDetails>,
-            val states: List<ReminderState>,
             val stateByKey: MutableMap<OccurrenceKey, ReminderState>,
             val appointments: List<icu.nd4y.dosette.domain.model.Appointment>,
             val profileNames: Map<String, String>,
             val multiProfile: Boolean,
             val alertKeys: MutableSet<OccurrenceKey> = mutableSetOf(),
         ) {
+            // Snapshot the live map after the action, as the sweep can remove
+            // entries and must not reprocess a dose that was just resolved.
+            val states: List<ReminderState> get() = stateByKey.values.toList()
+
+            // Share state changes, but use this cabinet only for the requested
+            // action. Remaining reminders use the user's selected cabinet.
             suspend fun withSource(
                 repository: MedicationRepository,
                 key: OccurrenceKey,
@@ -723,7 +735,7 @@ class ReminderEngine
         }
 
         private companion object {
-            val SLACK: Duration = Duration.ofSeconds(30)
+            val APPOINTMENT_SLACK: Duration = Duration.ofSeconds(30)
             const val MISSED_SWEEP_DAYS = 7L
         }
     }
@@ -735,13 +747,8 @@ private fun Occurrence.toScheduledLog(
     status: DoseStatus,
     actedAt: Instant?,
     updatedAt: Instant,
-): DoseLog {
-    val variant = if (status == DoseStatus.TAKEN) med.defaultVariant?.takeIf { it.trackingEnabled } else null
-    val consumed =
-        variant?.let {
-            InventoryPolicy.unitsForDose(amount, med.medication.strengthValue, it.strengthValue)
-        }
-    return DoseLog(
+): DoseLog =
+    DoseLog(
         id = UUID.randomUUID().toString(),
         profileId = med.medication.profileId,
         medicationId = med.medication.id,
@@ -753,14 +760,12 @@ private fun Occurrence.toScheduledLog(
         status = status,
         actedAt = actedAt,
         amount = amount,
-        variantId = variant?.id,
-        cabinetId = variant?.cabinetId,
-        cabinetName = variant?.cabinetName,
-        consumedUnits = consumed,
+        // Filled only after a successful stock change, in the same transaction.
+        variantId = null,
+        consumedUnits = null,
         note = null,
         updatedAt = updatedAt,
     )
-}
 
 /** Returns the stock a taken dose's log consumed (no-op for other logs). */
 private suspend fun MedicationRepository.restoreStockOf(log: DoseLog) {

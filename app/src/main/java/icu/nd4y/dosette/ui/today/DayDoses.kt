@@ -29,6 +29,12 @@ fun slotSections(doses: List<TodayDose>): List<List<TodayDose>> {
     return sections
 }
 
+/** Only the phone timeline includes archive-day records. Widgets and Wear treat missed rows as actionable. */
+data class DayDisplay(
+    val activeReminders: Set<OccurrenceKey> = emptySet(),
+    val includeArchiveDayHistory: Boolean = false,
+)
+
 /**
  * Planned occurrences of [date] merged with the day's logs — the single
  * source for both the Today timeline and the calendar day sheet.
@@ -38,27 +44,33 @@ fun buildDayDoses(
     meds: List<MedicationDetails>,
     logs: List<DoseLog>,
     zone: ZoneId,
-    activeReminders: Set<OccurrenceKey> = emptySet(),
+    display: DayDisplay = DayDisplay(),
 ): List<TodayDose> {
-    // An archived medication disappears from the archive date on, but its
-    // history stays: past days keep showing what was planned and logged.
-    val active =
-        meds.filter { med ->
-            val archivedOn =
-                med.medication.archivedAt
-                    ?.atZone(zone)
-                    ?.toLocalDate()
-            archivedOn == null || date.isBefore(archivedOn)
-        }
     val logByKey =
         logs
             .filter { it.kind == DoseKind.SCHEDULED && it.time != null && it.date == date }
             .associateBy { OccurrenceKey(it.medicationId, it.date, requireNotNull(it.time)) }
 
-    return active
+    return meds
         .flatMap { med ->
-            val planned = plannedDoses(med, date, logByKey, zone, activeReminders)
-            planned + historyDoses(med, date, logByKey, planned, zone)
+            val archivedOn =
+                med.medication.archivedAt
+                    ?.atZone(zone)
+                    ?.toLocalDate()
+            when {
+                archivedOn == null || date.isBefore(archivedOn) -> {
+                    val planned = plannedDoses(med, date, logByKey, zone, display.activeReminders)
+                    planned + historyDoses(med, date, logByKey, planned, zone)
+                }
+
+                display.includeArchiveDayHistory && date == archivedOn -> {
+                    historyDoses(med, date, logByKey, emptyList(), zone).map { it.copy(archivedHistory = true) }
+                }
+
+                else -> {
+                    emptyList()
+                }
+            }
         }
         // Occurrence identity is (medication, date, time): two schedules
         // producing the same slot are one dose for the logs and must be one
@@ -96,7 +108,7 @@ private fun plannedDoses(
                 time = occurrence.time,
                 name = med.medication.name,
                 strengthText = strengthLabel(med.medication.strengthValue, med.medication.strengthUnit),
-                amountText = formatAmount(occurrence.amount),
+                amountText = formatAmount(log?.amount ?: occurrence.amount),
                 instructions = med.medication.instructions,
                 form = med.medication.form,
                 colorSeed = med.medication.colorSeed,
