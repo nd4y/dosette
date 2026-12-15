@@ -10,6 +10,7 @@ import icu.nd4y.dosette.link.WatchDoseStatus
 import icu.nd4y.dosette.link.WatchPrn
 import icu.nd4y.dosette.link.WatchSnapshot
 import icu.nd4y.dosette.wear.link.WearLink
+import icu.nd4y.dosette.wear.link.latestDoseActions
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -177,12 +178,7 @@ class TodayViewModel
             val now = instant.atZone(clock.zone)
             val today = now.toLocalDate()
             val date = runCatching { LocalDate.parse(snapshot.date) }.getOrDefault(today)
-            // The latest tap per dose wins, as it will on the phone.
-            val inFlight =
-                pending
-                    .filter { it.doseId != null }
-                    .sortedBy { it.actedAt }
-                    .associate { it.doseId to it.kind }
+            val inFlight = pending.latestDoseActions()
             val prnInFlight =
                 pending.filter { it.kind == WatchActionKind.TAKE_PRN }.mapTo(
                     HashSet(),

@@ -19,6 +19,7 @@ import androidx.wear.tiles.tile
 import icu.nd4y.dosette.wear.MainActivity
 import icu.nd4y.dosette.wear.R
 import icu.nd4y.dosette.wear.link.GmsWearLink
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
@@ -29,8 +30,9 @@ import kotlin.time.Duration.Companion.minutes
 class DoseTileService : Material3TileService() {
     override suspend fun MaterialScope.tileResponse(requestParams: TileRequest): Tile {
         val link = GmsWearLink(applicationContext)
-        val snapshot = withTimeoutOrNull(4_000) { link.snapshot.first() }
-        val model = tileModel(snapshot, LocalDate.now())
+        val state = withTimeoutOrNull(4_000) { combine(link.snapshot, link.pendingActions, ::Pair).first() }
+        val snapshot = state?.first
+        val model = tileModel(snapshot, LocalDate.now(), state?.second.orEmpty())
         val reachable = withTimeoutOrNull(1_500) { link.phoneReachable() } == true
         val lines =
             when {

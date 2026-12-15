@@ -230,6 +230,30 @@ class BackupCodecTest {
     }
 
     @Test
+    fun `a stock ledger without cabinet definitions cannot silently revert to legacy balances`() {
+        val snapshot = BackupMapper.toSnapshot(fullData, instant)
+        val p1 = snapshot.profiles.first()
+        val damaged =
+            p1.copy(
+                cabinets = emptyList(),
+                stocks = p1.stocks + p1.stocks.first().copy(cabinetId = "travel", currentStock = 4.0),
+            )
+        assertThrows(BackupFormatException::class.java) {
+            BackupMapper.fromSnapshot(snapshot.copy(profiles = listOf(damaged) + snapshot.profiles.drop(1)))
+        }
+    }
+
+    @Test
+    fun `a log cannot restore stock into a different medication in the same cabinet`() {
+        val other = fullData.medications.first().copy(id = "other", defaultVariantId = null)
+        val log = fullData.doseLogs.first().copy(medicationId = other.id, scheduleId = null)
+        val damaged = fullData.copy(medications = fullData.medications + other, doseLogs = listOf(log))
+        assertThrows(BackupFormatException::class.java) {
+            BackupMapper.fromSnapshot(BackupMapper.toSnapshot(damaged, instant))
+        }
+    }
+
+    @Test
     fun `cross profile stock and foreign selection are rejected before import`() {
         val snapshot = BackupMapper.toSnapshot(fullData, instant)
         val p1 = snapshot.profiles.first()

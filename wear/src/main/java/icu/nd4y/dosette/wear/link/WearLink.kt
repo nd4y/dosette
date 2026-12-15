@@ -3,6 +3,7 @@ package icu.nd4y.dosette.wear.link
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.wear.tiles.TileService
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataMapItem
@@ -11,8 +12,10 @@ import com.google.android.gms.wearable.Wearable
 import dagger.hilt.android.qualifiers.ApplicationContext
 import icu.nd4y.dosette.link.LinkPaths
 import icu.nd4y.dosette.link.WatchAction
+import icu.nd4y.dosette.link.WatchActionKind
 import icu.nd4y.dosette.link.WatchJson
 import icu.nd4y.dosette.link.WatchSnapshot
+import icu.nd4y.dosette.wear.tile.DoseTileService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +27,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** The activity and tile must show the same result before the phone acknowledges a tap. */
+internal fun List<WatchAction>.latestDoseActions(): Map<String, WatchActionKind> =
+    sortedBy { it.actedAt }.mapNotNull { action -> action.doseId?.let { it to action.kind } }.toMap()
 
 /** The watch's end of the Wearable Data Layer; faked in tests, Play services in the app. */
 interface WearLink {
@@ -69,9 +76,17 @@ class GmsWearLink
                     .apply { dataMap.putString(LinkPaths.KEY_JSON, WatchJson.encode(action)) }
                     .asPutDataRequest()
                     .setUrgent()
-            return runCatching { dataClient.putDataItem(request).await() }
-                .onFailure { Log.w(TAG, "send failed", it) }
-                .isSuccess
+            val accepted =
+                runCatching { dataClient.putDataItem(request).await() }
+                    .onFailure { Log.w(TAG, "send failed", it) }
+                    .isSuccess
+            if (accepted && action.doseId != null) {
+                // Local writes may not trigger the remote Data Layer listener.
+                // A tile refresh failure must never turn an accepted tap into a retry.
+                runCatching { TileService.getUpdater(context).requestUpdate(DoseTileService::class.java) }
+                    .onFailure { Log.w(TAG, "tile update failed", it) }
+            }
+            return accepted
         }
 
         override suspend fun phoneReachable(): Boolean =

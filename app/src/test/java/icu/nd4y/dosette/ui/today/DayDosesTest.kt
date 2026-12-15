@@ -76,6 +76,32 @@ class DayDosesTest {
         )
 
     @Test
+    fun `editing a dose amount does not change a recorded intake at the same time`() {
+        val meds = listOf(details(schedule(id = "new", amount = 3.0)))
+        val taken = takenLog(LocalTime.of(8, 0))
+
+        assertThat(buildDayDoses(editDay, meds, listOf(taken), zone).single().amountText).isEqualTo("1")
+        assertThat(buildDayDoses(editDay, meds, emptyList(), zone).single().amountText).isEqualTo("3")
+    }
+
+    @Test
+    fun `archive day keeps logged outcomes only on the phone timeline`() {
+        val archived = medication().copy(archivedAt = editDay.atTime(12, 0).atZone(zone).toInstant())
+        val meds = listOf(details(old.copy(endDate = null)).copy(medication = archived))
+        val logs = listOf(takenLog(LocalTime.of(8, 0)))
+
+        val timeline = DayDisplay(includeArchiveDayHistory = true)
+        val row = buildDayDoses(editDay, meds, logs, zone, timeline).single()
+
+        assertThat(row.status).isEqualTo(DoseUiStatus.TAKEN)
+        assertThat(row.time).isEqualTo(LocalTime.of(8, 0))
+        assertThat(row.archivedHistory).isTrue()
+        assertThat(buildDayDoses(editDay, meds, logs, zone)).isEmpty()
+        assertThat(buildDayDoses(editDay.minusDays(1), meds, logs, zone, timeline)).hasSize(2)
+        assertThat(buildDayDoses(editDay.plusDays(1), meds, logs, zone, timeline)).isEmpty()
+    }
+
+    @Test
     fun `history keeps its source when selected cabinet differs including unnamed default`() {
         val variant =
             icu.nd4y.dosette.domain.model.MedicationVariant(
